@@ -4,6 +4,7 @@
 // restauración, uso sin conexión, tema oscuro y borrado del ejemplo.
 // Uso: node pruebas/navegador.mjs
 //      NAVEGADOR=/ruta/al/chrome node pruebas/navegador.mjs
+//      LENTO=6 node pruebas/navegador.mjs   (con la CPU seis veces más lenta)
 import puppeteer from 'puppeteer-core';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -40,6 +41,8 @@ p.on('dialog', async (d) => { errores.push('diálogo nativo inesperado: ' + d.me
 const cdp = await p.createCDPSession();
 await cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: descargas });
 await p.setViewport({ width: 1366, height: 900 });
+// LENTO=6 frena la CPU seis veces, para comprobar que la prueba no depende de la velocidad de la máquina
+if (process.env.LENTO) await p.emulateCPUThrottling(Number(process.env.LENTO));
 
 const espera = (ms) => new Promise((r) => setTimeout(r, ms));
 const resultados = [];
@@ -49,12 +52,22 @@ const toast = () => p.$eval('#toast', (t) => t.textContent.trim()).catch(() => '
 // «7 zonas, 106 árboles y 297 mediciones en este dispositivo» → [7, 106, 297]
 const cuenta = () => p.evaluate(() => document.querySelector('#main').innerText
   .match(/(\d[\d.]*) zonas?, (\d[\d.]*) árbol(?:es)? y (\d[\d.]*) medici/)?.slice(1).map((x) => +x.replace(/\./g, '')) || null);
-const confirmar = async () => { await p.waitForSelector('#conf[open] #cSi', { timeout: 5000 }); await p.click('#cSi'); await espera(600); };
+const confirmar = async () => { await p.waitForSelector('#conf[open] #cSi', { timeout: 5000 }); await p.click('#cSi'); };
+// Espera a que los conteos de «Datos y sincronización» lleguen a un valor (las escrituras en IndexedDB son asíncronas)
+const esperarCuenta = (esperado) => p.waitForFunction((e) => {
+  const m = document.querySelector('#main').innerText.match(/(\d[\d.]*) zonas?, (\d[\d.]*) árbol(?:es)? y (\d[\d.]*) medici/);
+  return m && JSON.stringify(m.slice(1).map((x) => +x.replace(/\./g, ''))) === e;
+}, { timeout: 15000 }, JSON.stringify(esperado)).catch(() => {});
+// Cada acción muestra un aviso: se vacía antes y se espera el nuevo, para no leer el de la acción anterior
+const vaciarAviso = () => p.$eval('#toast', (t) => { t.textContent = ''; });
+const esperarAviso = () => p.waitForFunction(() => document.querySelector('#toast').textContent.trim() !== '', { timeout: 10000 }).catch(() => {});
 const escribir = async (sel, v) => { await p.$eval(sel, (e) => { e.value = ''; }); await p.type(sel, v); };
-const guardarCampo = async () => { await p.click('[data-act="guardar-campo"]'); await espera(500); return toast(); };
+const guardarCampo = async () => { await vaciarAviso(); await p.click('[data-act="guardar-campo"]'); await esperarAviso(); return toast(); };
 const importar = async (archivo) => {
+  // se borra el resultado de la importación anterior (también del estado, para que un redibujado no lo traiga de vuelta)
+  await p.evaluate(() => { S.impMsg = ''; document.querySelector('#impMsg').textContent = ''; });
   await (await p.$('#fCSV')).uploadFile(archivo);
-  await p.waitForFunction(() => /^(Listo|No se|Faltan|El archivo)/.test(document.querySelector('#impMsg')?.textContent || ''), { timeout: 10000 }).catch(() => {});
+  await p.waitForFunction(() => /^(Listo|No se|Faltan|El archivo)/.test(document.querySelector('#impMsg')?.textContent || ''), { timeout: 15000 }).catch(() => {});
   return p.$eval('#impMsg', (e) => e.textContent.trim());
 };
 
@@ -64,8 +77,9 @@ try {
   check('abre en modo local', (await p.$eval('#sync', (e) => e.textContent.trim())) === 'Modo local');
 
   // 1. Datos de ejemplo
+  await vaciarAviso();
   await p.click('[data-act="ejemplo-cargar"]');
-  await espera(1200);
+  await esperarAviso();
   check('carga los datos de ejemplo', (await toast()).includes('cargados'), await toast());
   await tab('datos');
   const ej = await cuenta();
@@ -151,7 +165,7 @@ try {
   await tab('datos');
   const vacia = await cuenta();
   await (await p.$('#fJSON')).uploadFile(path.join(descargas, json));
-  await confirmar(); await espera(600);
+  await confirmar(); await esperarCuenta(total);
   check('restaurar el respaldo en un dispositivo vacío recupera todo', JSON.stringify(vacia) === '[0,0,0]' && JSON.stringify(await cuenta()) === JSON.stringify(total), `${JSON.stringify(vacia)} → ${JSON.stringify(await cuenta())}`);
 
   // 5. Persistencia y uso sin conexión
@@ -178,7 +192,7 @@ try {
   await p.waitForSelector('#conf[open]');
   const aviso = await p.$eval('#conf', (d) => d.innerText);
   check('al borrar el ejemplo avisa de los registros propios que hay dentro', aviso.includes('3 registros tuyos'), aviso.replace(/\s+/g, ' ').slice(0, 120));
-  await confirmar();
+  await confirmar(); await esperarCuenta([3, 11, 13]);
   check('borrar el ejemplo deja solo lo importado', JSON.stringify(await cuenta()) === '[3,11,13]', JSON.stringify(await cuenta()));
   check('no quedan árboles ni mediciones huérfanos', await p.evaluate(() => {
     const z = new Set(Almacen.todos('zonas').map((x) => x.id)); const a = Almacen.todos('arboles'); const ia = new Set(a.map((x) => x.id));
