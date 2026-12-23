@@ -4,7 +4,7 @@
    Si cambias archivos de la app, sube también este archivo con un
    número de VERSION nuevo para que los celulares se actualicen.
    ===================================================================== */
-const VERSION = 'algarrobal-v5';
+const VERSION = 'algarrobal-v6';
 const ARCHIVOS = [
   './', './index.html', './estilos.css', './config.js', './manifest.webmanifest',
   './js/almacen.js', './js/app.js', './vendor/supabase.js',

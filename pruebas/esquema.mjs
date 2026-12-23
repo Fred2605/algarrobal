@@ -48,6 +48,32 @@ await prueba('volver a aplicar el esquema con datos no borra nada', async () => 
   if (antes.z === 0 || antes.m === 0) throw new Error('la prueba debía tener datos');
 });
 
+// Una base creada con la primera versión del esquema (sin el rol «pendiente») se actualiza
+// ejecutando el esquema nuevo: las cuentas que ya existían conservan su rol y sus datos.
+await prueba('una base de la primera versión se actualiza sin perder cuentas ni datos', async () => {
+  const vieja = new PGlite({ extensions: { postgis, pgcrypto } });
+  try {
+    await vieja.exec(leer('sql/supabase-minimo.sql'));
+    await vieja.exec(leer('sql/esquema-version-1.sql'));
+    await vieja.exec(`
+      insert into auth.users (id, email) values ('a0000000-0000-4000-8000-000000000001', 'ana@ejemplo.org');
+      insert into auth.users (id, email) values ('b0000000-0000-4000-8000-000000000002', 'beto@ejemplo.org');
+      insert into public.zonas (nombre) values ('Quebrada');`);
+    await vieja.exec(esquema);
+    await vieja.exec(`
+      insert into auth.users (id, email) values ('c0000000-0000-4000-8000-000000000003', 'carla@ejemplo.org');
+      set role authenticated;
+      select set_config('request.jwt.claim.sub', 'b0000000-0000-4000-8000-000000000002', false);`);
+    const beto = (await vieja.query(`select count(*)::int n from public.zonas`)).rows[0].n;
+    await vieja.exec(`reset role;`);
+    const roles = (await vieja.query(`select email, rol from public.perfiles order by email`)).rows.map((r) => `${r.email.split('@')[0]}:${r.rol}`).join(' ');
+    if (roles !== 'ana:admin beto:lector carla:pendiente') throw new Error(`roles después de actualizar: ${roles}`);
+    if (beto !== 1) throw new Error(`el lector que ya existía ve ${beto} zonas en vez de 1`);
+  } finally {
+    await vieja.close();
+  }
+});
+
 console.log(resultados.join('\n'));
 console.log(`\n${resultados.length - fallas} de ${resultados.length} pruebas del esquema pasaron`);
 await db.close();

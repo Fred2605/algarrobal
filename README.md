@@ -27,7 +27,7 @@ Algarrobal junta las tres partes en una sola herramienta: el registro en campo, 
 
 **Datos.** Importa mediciones desde Excel en CSV: reconoce el separador, la coma decimal, la codificación de Excel en Windows y nombres de columna alternativos. Las filas con errores no se importan, y la app dice cuáles son y por qué. Exporta a CSV y a un respaldo JSON que se puede restaurar.
 
-**Equipo.** Cuentas con tres roles (administrador, editor y lector), protegidas con reglas de seguridad por fila en la base de datos. Las tablas tienen geometría PostGIS, así que se abren como capas en QGIS.
+**Equipo.** Cada cuenta nueva espera a que un administrador la apruebe; después tiene uno de tres roles (administrador, editor o lector). Lo protegen reglas de seguridad por fila en la base de datos. Las tablas tienen geometría PostGIS, así que se abren como capas en QGIS.
 
 | Registro en el celular | Ficha de un árbol |
 |---|---|
@@ -68,7 +68,7 @@ flowchart LR
 
 - **Sin frameworks ni compilación.** Es HTML, CSS y JavaScript; la única dependencia es el cliente oficial de Supabase. Se publica como sitio estático (GitHub Pages, Netlify o Cloudflare Pages) y no necesita servidor propio.
 - **Primero sin conexión.** Cada registro recibe su identificador (UUID) en el dispositivo, así conserva su identidad aunque se cree sin señal. Los cambios esperan en una cola en IndexedDB y se suben en lotes; si un lote falla, se reintenta registro por registro para aislar el que falla y mostrar el motivo. La bajada es incremental: solo trae lo modificado desde la última sincronización. Los borrados son lógicos para que lleguen también a los celulares que estaban sin señal.
-- **La seguridad vive en la base de datos.** Las reglas de seguridad por fila (RLS) deciden quién lee, escribe o borra. Unos disparadores fijan quién creó y modificó cada registro, y nadie puede falsear esos campos. La base impide quedarse sin administrador y rechaza valores imposibles aunque la app falle.
+- **La seguridad vive en la base de datos.** Las reglas de seguridad por fila (RLS) deciden quién lee, escribe o borra. Unos disparadores fijan quién creó y modificó cada registro, y nadie puede falsear esos campos. Una cuenta nueva no ve nada hasta que la aprueban, aunque alguien llame a la API sin pasar por la app. La base impide quedarse sin administrador y rechaza valores imposibles aunque la app falle.
 - **Estadística hecha a mano.** El ANOVA y la correlación de Pearson, con sus valores p (distribuciones F y t mediante la función beta incompleta), están implementados en el propio código, sin librerías.
 - **Modo local.** Si `web/config.js` está vacío, todo funciona en el navegador sin cuentas. Así funciona la demo.
 
@@ -76,8 +76,8 @@ flowchart LR
 
 Cada cambio pasa por [GitHub Actions](.github/workflows/pruebas.yml):
 
-- **[16 pruebas del esquema](pruebas/sql/permisos.sql)** en un PostgreSQL con PostGIS real que corre en memoria con [PGlite](https://pglite.dev). Simulan varias cuentas para comprobar que nadie sin sesión ve nada, que un lector no puede escribir ni subirse el rol, que solo el administrador borra y que la base no se queda sin administrador. También comprueban las restricciones, el cálculo de crecimiento de las vistas y que el esquema se puede volver a ejecutar sin perder datos.
-- **[41 pruebas de punta a punta](pruebas/navegador.mjs)** en Chrome con Puppeteer: registro de campo y sus validaciones, importación de [tres CSV de prueba](pruebas/csv) (uno guardado por Excel y otro con errores a propósito), exportación, respaldo y restauración en un dispositivo vacío, uso sin conexión y borrado de los datos de ejemplo.
+- **[20 pruebas del esquema](pruebas/sql/permisos.sql)** en un PostgreSQL con PostGIS real que corre en memoria con [PGlite](https://pglite.dev). Simulan varias cuentas para comprobar que nadie sin sesión ve nada, que una cuenta nueva no ve datos ni a las demás cuentas hasta que la aprueban, que un lector no puede escribir ni subirse el rol, que solo el administrador borra y que la base no se queda sin administrador. También comprueban las restricciones, el cálculo de crecimiento de las vistas, que el esquema se puede volver a ejecutar sin perder datos y que una base creada con la primera versión se actualiza conservando cuentas y roles.
+- **[59 pruebas de punta a punta](pruebas/navegador.mjs)** en Chrome con Puppeteer: registro de campo y sus validaciones, importación de [tres CSV de prueba](pruebas/csv) (uno guardado por Excel y otro con errores a propósito), exportación, respaldo y restauración en un dispositivo vacío, uso sin conexión y borrado de los datos de ejemplo. Con un [Supabase simulado](pruebas/supabase-simulado) recorren también el ciclo de las cuentas: la primera administra, las siguientes esperan aprobación, la administradora las aprueba o les quita el acceso, y el enlace de recuperación pide la contraseña nueva.
 
 ```bash
 npm ci

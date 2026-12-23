@@ -5,18 +5,18 @@
 --
 --  Personas de la prueba
 --    Ana   a0000000-…-001  primera cuenta: administradora
---    Beto  b0000000-…-002  lector
---    Carla c0000000-…-003  lectora que Ana pasa a editora
+--    Beto  b0000000-…-002  cuenta pendiente que Ana aprueba como lector
+--    Carla c0000000-…-003  cuenta pendiente que Ana aprueba como editora
 -- =====================================================================
 
--- prueba: la primera cuenta queda como administradora y las siguientes como lectoras
+-- prueba: la primera cuenta queda como administradora y las siguientes esperan aprobación
 insert into auth.users (id, email, raw_user_meta_data) values ('a0000000-0000-4000-8000-000000000001', 'ana@ejemplo.org', '{"nombre":"Ana"}');
 insert into auth.users (id, email) values ('b0000000-0000-4000-8000-000000000002', 'beto@ejemplo.org');
 insert into auth.users (id, email) values ('c0000000-0000-4000-8000-000000000003', 'carla@ejemplo.org');
 do $$ begin
   assert (select rol from public.perfiles where id = 'a0000000-0000-4000-8000-000000000001') = 'admin', 'la primera cuenta no quedó como admin';
-  assert (select rol from public.perfiles where id = 'b0000000-0000-4000-8000-000000000002') = 'lector', 'la segunda cuenta no quedó como lector';
-  assert (select rol from public.perfiles where id = 'c0000000-0000-4000-8000-000000000003') = 'lector', 'la tercera cuenta no quedó como lector';
+  assert (select rol from public.perfiles where id = 'b0000000-0000-4000-8000-000000000002') = 'pendiente', 'la segunda cuenta no quedó pendiente';
+  assert (select rol from public.perfiles where id = 'c0000000-0000-4000-8000-000000000003') = 'pendiente', 'la tercera cuenta no quedó pendiente';
   assert (select nombre from public.perfiles where id = 'a0000000-0000-4000-8000-000000000001') = 'Ana', 'no usó el nombre del registro';
   assert (select nombre from public.perfiles where id = 'b0000000-0000-4000-8000-000000000002') = 'beto', 'sin nombre debía usar la parte del correo antes de la @';
 end $$;
@@ -37,6 +37,37 @@ begin
 end $$;
 reset role;
 
+-- prueba: una cuenta pendiente no ve datos ni otras cuentas, solo su propio perfil
+set role authenticated;
+select set_config('request.jwt.claim.sub', 'b0000000-0000-4000-8000-000000000002', false);
+do $$ begin
+  assert (select count(*) from public.zonas) = 0, 'una cuenta pendiente ve zonas';
+  assert (select count(*) from public.v_resumen_zonas) = 0, 'una cuenta pendiente ve el resumen por zona';
+  assert (select count(*) from public.perfiles) = 1, 'una cuenta pendiente ve perfiles ajenos';
+  assert (select rol from public.perfiles) = 'pendiente', 'una cuenta pendiente no ve su propio rol';
+  begin
+    insert into public.zonas (nombre) values ('Intrusa');
+    raise exception 'FALLA: una cuenta pendiente creó una zona';
+  exception when insufficient_privilege then null;
+  end;
+  update public.perfiles set rol = 'lector' where id = 'b0000000-0000-4000-8000-000000000002';
+  assert (select rol from public.perfiles) = 'pendiente', 'una cuenta pendiente se aprobó a sí misma';
+end $$;
+reset role;
+
+-- prueba: la administradora ve todas las cuentas y aprueba a Beto como lector
+set role authenticated;
+select set_config('request.jwt.claim.sub', 'a0000000-0000-4000-8000-000000000001', false);
+do $$ begin
+  assert (select count(*) from public.perfiles) = 3, 'la admin no ve todas las cuentas';
+  assert (select count(*) from public.perfiles where rol = 'pendiente') = 2, 'la admin no ve las cuentas por aprobar';
+end $$;
+update public.perfiles set rol = 'lector' where id = 'b0000000-0000-4000-8000-000000000002';
+do $$ begin
+  assert (select rol from public.perfiles where id = 'b0000000-0000-4000-8000-000000000002') = 'lector', 'la admin no pudo aprobar la cuenta';
+end $$;
+reset role;
+
 -- prueba: un lector ve los datos pero no puede crear, cambiar ni borrar
 set role authenticated;
 select set_config('request.jwt.claim.sub', 'b0000000-0000-4000-8000-000000000002', false);
@@ -53,12 +84,13 @@ do $$ begin
 end $$;
 reset role;
 
--- prueba: un lector no puede subirse el rol
+-- prueba: un lector no puede subirse el rol ni ver los correos de las demás cuentas
 set role authenticated;
 select set_config('request.jwt.claim.sub', 'b0000000-0000-4000-8000-000000000002', false);
 update public.perfiles set rol = 'admin' where id = 'b0000000-0000-4000-8000-000000000002';
 do $$ begin
   assert (select rol from public.perfiles where id = 'b0000000-0000-4000-8000-000000000002') = 'lector', 'el lector se dio el rol de admin';
+  assert (select count(*) from public.perfiles) = 1, 'el lector ve los perfiles de las demás cuentas';
 end $$;
 reset role;
 
@@ -175,6 +207,17 @@ begin
 end $$;
 reset role;
 
+-- prueba: la administradora puede quitar el acceso devolviendo la cuenta a pendiente
+set role authenticated;
+select set_config('request.jwt.claim.sub', 'a0000000-0000-4000-8000-000000000001', false);
+update public.perfiles set rol = 'pendiente' where id = 'b0000000-0000-4000-8000-000000000002';
+select set_config('request.jwt.claim.sub', 'b0000000-0000-4000-8000-000000000002', false);
+do $$ begin
+  assert (select count(*) from public.zonas) = 0, 'sin acceso, Beto sigue viendo zonas';
+  assert (select count(*) from public.v_crecimiento_arboles) = 0, 'sin acceso, Beto sigue viendo el crecimiento';
+end $$;
+reset role;
+
 -- prueba: un borrado lógico saca el árbol de las vistas y libera su código
 set role authenticated;
 select set_config('request.jwt.claim.sub', 'c0000000-0000-4000-8000-000000000003', false);
@@ -197,7 +240,9 @@ exception when raise_exception then
 end $$;
 update public.perfiles set rol = 'admin' where id = 'c0000000-0000-4000-8000-000000000003';
 update public.perfiles set rol = 'lector' where id = 'a0000000-0000-4000-8000-000000000001';
-do $$ begin
-  assert (select count(*) from public.perfiles where rol = 'admin') = 1, 'con otra admin, Ana sí podía dejar el rol';
-end $$;
 reset role;
+-- ya como lectora, Ana solo ve su propio perfil: el conteo se hace sin restricciones
+do $$ begin
+  assert (select rol from public.perfiles where id = 'a0000000-0000-4000-8000-000000000001') = 'lector', 'con otra admin, Ana sí podía dejar el rol';
+  assert (select count(*) from public.perfiles where rol = 'admin') = 1, 'debía quedar exactamente una admin';
+end $$;

@@ -1,7 +1,10 @@
-// Prueba de punta a punta de la app en modo local, en un navegador real:
-// datos de ejemplo, registro de campo, importación de CSV (incluido el
-// formato de Excel y un archivo con errores), exportación, respaldo y
-// restauración, uso sin conexión, tema oscuro y borrado del ejemplo.
+// Prueba de punta a punta de la app en un navegador real.
+// En modo local: datos de ejemplo, registro de campo, importación de CSV
+// (incluido el formato de Excel y un archivo con errores), exportación,
+// respaldo y restauración, uso sin conexión, tema oscuro y borrado del ejemplo.
+// En modo nube, con un Supabase simulado: la primera cuenta administra, las
+// siguientes esperan aprobación, la administradora aprueba y quita el acceso,
+// y el enlace de recuperación pide la contraseña nueva.
 // Uso: node pruebas/navegador.mjs
 //      NAVEGADOR=/ruta/al/chrome node pruebas/navegador.mjs
 //      LENTO=6 node pruebas/navegador.mjs   (con la CPU seis veces más lenta)
@@ -11,6 +14,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { servir } from './servidor.mjs';
+import { crearSupabaseSimulado } from './supabase-simulado/servidor.mjs';
 
 const CSV = fileURLToPath(new URL('./csv/', import.meta.url));
 const RUTAS = {
@@ -199,11 +203,129 @@ try {
     return a.every((x) => z.has(x.zona_id)) && Almacen.todos('mediciones').every((m) => ia.has(m.arbol_id));
   }));
 } catch (e) {
-  check('la prueba terminó sin excepciones', false, e.stack || e.message);
+  check('la prueba en modo local terminó sin excepciones', false, e.stack || e.message);
+}
+check('sin errores en la consola', errores.length === 0, errores.join(' | '));
+
+// 8. Modo nube con un Supabase simulado: cuentas, aprobación y permisos
+const sim = crearSupabaseSimulado();
+const servidorNube = await servir(0, {
+  'config.js': "window.ALGARROBAL_CONFIG = { supabaseUrl: 'https://simulado.supabase.co', supabaseAnonKey: 'clave-publica-simulada' };",
+  'vendor/supabase.js': fs.readFileSync(new URL('./supabase-simulado/cliente.js', import.meta.url), 'utf8'),
+});
+const baseNube = `http://127.0.0.1:${servidorNube.address().port}/`;
+const erroresNube = [];
+// Cada persona usa su propio perfil de navegador (como dos celulares distintos)
+async function abrirDispositivo() {
+  const ctx = await nav.createBrowserContext();
+  const pg = await ctx.newPage();
+  pg.on('pageerror', (e) => erroresNube.push('error en la página: ' + e.message));
+  pg.on('console', (m) => { if (m.type() === 'error') erroresNube.push('consola: ' + m.text()); });
+  pg.on('dialog', async (d) => { erroresNube.push('diálogo nativo inesperado: ' + d.message()); await d.dismiss(); });
+  await pg.setViewport({ width: 1280, height: 860 });
+  if (process.env.LENTO) await pg.emulateCPUThrottling(Number(process.env.LENTO));
+  await pg.exposeFunction('__supabaseSimulado', (m) => sim.atender(m));
+  // Se espera la pantalla de inicio y no a que la red quede quieta (las fuentes vienen de internet)
+  await pg.goto(baseNube, { waitUntil: 'domcontentloaded' });
+  await pg.waitForSelector('#main h1', { timeout: 20000 });
+  return pg;
+}
+const titulo = (pg) => pg.$eval('#main h1', (h) => h.textContent.trim()).catch(() => '');
+const esperarTitulo = (pg, t) => pg.waitForFunction((t) => document.querySelector('#main h1')?.textContent.trim() === t, { timeout: 15000 }, t).catch(() => {});
+const conPestanas = (pg) => pg.$eval('#tabsBar', (e) => !e.classList.contains('hidden'));
+const cuentaEn = (pg) => pg.evaluate(() => ['zonas', 'arboles', 'mediciones'].map((t) => Almacen.todos(t).length));
+const avisoEn = (pg) => pg.$eval('#toast', (t) => t.textContent.trim()).catch(() => '');
+const accionConAviso = async (pg, fn) => {
+  await pg.$eval('#toast', (t) => { t.textContent = ''; });
+  await fn();
+  await pg.waitForFunction(() => document.querySelector('#toast').textContent.trim() !== '', { timeout: 15000 }).catch(() => {});
+  return avisoEn(pg);
+};
+async function registrar(pg, nombre, email, clave) {
+  await pg.click('[data-act="login-modo"][data-m="registro"]');
+  await pg.type('#lNombre', nombre); await pg.type('#lEmail', email); await pg.type('#lClave', clave);
+  await pg.click('[data-act="registrar"]');
+}
+const usuarios = (pg) => pg.$$eval('#usuarios tbody tr', (trs) => trs.map((tr) => [...tr.cells].slice(0, 2).map((c) => c.innerText.trim()).join(' · ')));
+async function cambiarRol(pg, email, rol) {
+  await pg.waitForSelector('#usuarios select[data-rol]', { timeout: 10000 });
+  return accionConAviso(pg, () => pg.select(`#usuarios select[data-rol="${sim.cuenta(email).id}"]`, rol));
+}
+
+try {
+  const ana = await abrirDispositivo();
+  check('en modo nube pide iniciar sesión', (await titulo(ana)) === 'Entrar a Algarrobal', await titulo(ana));
+  await registrar(ana, 'Ana', 'ana@ejemplo.org', 'clave-de-ana');
+  await ana.waitForFunction(() => Almacen.rol === 'admin' && !document.querySelector('#tabsBar').classList.contains('hidden'), { timeout: 15000 }).catch(() => {});
+  check('la primera cuenta queda como administradora y entra a la app', sim.cuenta('ana@ejemplo.org').rol === 'admin' && await conPestanas(ana));
+
+  await ana.click('#tabs [data-k="datos"]');
+  await ana.waitForSelector('[data-act="ejemplo-cargar"]');
+  await ana.click('[data-act="ejemplo-cargar"]');
+  await ana.waitForFunction(() => Almacen.todos('mediciones').length === 282 && Almacen.estado().pendientes === 0 && Almacen.estado().estado === 'ok', { timeout: 30000 }).catch(() => {});
+  check('los datos de ejemplo se suben a la nube', JSON.stringify(sim.contar()) === '[4,94,282]', JSON.stringify(sim.contar()));
+
+  const beto = await abrirDispositivo();
+  await registrar(beto, 'Beto', 'beto@ejemplo.org', 'clave-de-beto');
+  await esperarTitulo(beto, 'Tu cuenta espera aprobación');
+  check('una cuenta nueva queda en espera y ve esa pantalla, sin pestañas',
+    sim.cuenta('beto@ejemplo.org').rol === 'pendiente' && (await titulo(beto)) === 'Tu cuenta espera aprobación' && !(await conPestanas(beto)), await titulo(beto));
+  check('la cuenta en espera no recibe datos', JSON.stringify(await cuentaEn(beto)) === '[0,0,0]', JSON.stringify(await cuentaEn(beto)));
+  await beto.click('[data-act="comprobar-cuenta"]');
+  await beto.waitForFunction(() => /todavía espera/.test(document.querySelector('#lMsg')?.textContent || ''), { timeout: 10000 }).catch(() => {});
+  check('«Comprobar de nuevo» avisa que sigue en espera', /todavía espera/.test(await beto.$eval('#lMsg', (e) => e.textContent).catch(() => '')));
+
+  await ana.evaluate(() => Almacen.sincronizar());
+  await ana.waitForSelector('.banner [data-act="ir-usuarios"]', { timeout: 10000 }).catch(() => {});
+  const banner = await ana.$eval('.banner', (e) => e.textContent.trim()).catch(() => '');
+  check('la administradora ve el aviso de la cuenta por aprobar', banner.includes('Una cuenta nueva espera tu aprobación'), banner);
+  await ana.click('.banner [data-act="ir-usuarios"]');
+  await ana.waitForSelector('#usuarios select[data-rol]', { timeout: 10000 }).catch(() => {});
+  const lista = await usuarios(ana);
+  check('la lista de usuarios muestra primero la cuenta nueva', lista.length === 2 && lista[0] === 'Beto Nueva · beto@ejemplo.org', lista.join(' | '));
+  const rolAprobado = await cambiarRol(ana, 'beto@ejemplo.org', 'lector');
+  check('la administradora aprueba a Beto como lector', rolAprobado === 'Rol actualizado.' && sim.cuenta('beto@ejemplo.org').rol === 'lector', rolAprobado);
+  await ana.waitForFunction(() => !document.querySelector('.banner'), { timeout: 5000 }).catch(() => {});
+  check('al aprobarla desaparece el aviso', !(await ana.$('.banner')));
+
+  const accesoBeto = await accionConAviso(beto, () => beto.click('[data-act="comprobar-cuenta"]'));
+  await beto.waitForFunction(() => Almacen.todos('mediciones').length === 282, { timeout: 20000 }).catch(() => {});
+  check('Beto entra a la app con un aviso y recibe los datos', accesoBeto === 'Tu cuenta ya tiene acceso.' && await conPestanas(beto)
+    && JSON.stringify(await cuentaEn(beto)) === '[4,94,282]', accesoBeto + ' ' + JSON.stringify(await cuentaEn(beto)));
+  await beto.click('#tabs [data-k="campo"]');
+  await beto.waitForFunction(() => document.querySelector('#main').innerText.includes('solo lectura'), { timeout: 5000 }).catch(() => {});
+  check('como lector no puede registrar datos', await beto.evaluate(() => !Almacen.puedeEditar()) && (await beto.$eval('#main', (m) => m.innerText)).includes('solo lectura')
+    && (await beto.$eval('#quien', (e) => e.textContent)) === 'Beto, lector');
+
+  await ana.waitForSelector('#usuarios select[data-rol]', { timeout: 10000 }).catch(() => {});
+  const rolQuitado = await cambiarRol(ana, 'beto@ejemplo.org', 'pendiente');
+  await beto.evaluate(() => Almacen.sincronizar());
+  await esperarTitulo(beto, 'Tu cuenta espera aprobación');
+  check('al quitarle el acceso vuelve a la espera y se borran los datos del dispositivo', rolQuitado === 'Rol actualizado.' && (await titulo(beto)) === 'Tu cuenta espera aprobación'
+    && JSON.stringify(await cuentaEn(beto)) === '[0,0,0]', rolQuitado + ' ' + JSON.stringify(await cuentaEn(beto)));
+  await ana.waitForSelector('.banner [data-act="ir-usuarios"]', { timeout: 10000 }).catch(() => {});
+  const ultimoAdmin = await cambiarRol(ana, 'ana@ejemplo.org', 'editor');
+  check('no deja quitar el rol a la única administradora', ultimoAdmin === 'Debe quedar al menos un administrador.' && sim.cuenta('ana@ejemplo.org').rol === 'admin', ultimoAdmin);
+
+  // El enlace de «Olvidé mi contraseña» abre la app con una sesión: primero debe pedir la contraseña nueva
+  await beto.goto(baseNube + '?enlace=1#type=recovery', { waitUntil: 'domcontentloaded' });
+  await esperarTitulo(beto, 'Crea tu contraseña nueva');
+  check('el enlace de recuperación pide la contraseña nueva aunque ya haya sesión', (await titulo(beto)) === 'Crea tu contraseña nueva', await titulo(beto));
+  await beto.type('#lClave', 'otra-clave-beto'); await beto.type('#lClave2', 'otra-clave-beto');
+  const claveNueva = await accionConAviso(beto, () => beto.click('[data-act="guardar-clave"]'));
+  await esperarTitulo(beto, 'Tu cuenta espera aprobación');
+  check('guarda la contraseña nueva y vuelve a la pantalla de espera', claveNueva === 'Contraseña actualizada.' && sim.cuenta('beto@ejemplo.org').clave === 'otra-clave-beto'
+    && (await titulo(beto)) === 'Tu cuenta espera aprobación', claveNueva + ' ' + (await titulo(beto)));
+  await beto.click('[data-act="salir"]');
+  await esperarTitulo(beto, 'Entrar a Algarrobal');
+  check('cerrar sesión desde la pantalla de espera vuelve al inicio', (await titulo(beto)) === 'Entrar a Algarrobal');
+} catch (e) {
+  check('la prueba en modo nube terminó sin excepciones', false, e.stack || e.message);
 } finally {
-  check('sin errores en la consola', errores.length === 0, errores.join(' | '));
+  check('sin errores en la consola en modo nube', erroresNube.length === 0, erroresNube.join(' | '));
   await nav.close();
   servidor.close();
+  servidorNube.close();
   fs.rmSync(tmp, { recursive: true, force: true });
 }
 

@@ -27,7 +27,8 @@
     modo: 'local',            // 'local' | 'nube'
     sb: null,
     usuario: null,            // {id, email}
-    perfil: null,             // {rol, nombre}
+    perfil: null,             // {rol, nombre}; rol: 'admin' | 'editor' | 'lector' | 'pendiente'
+    porAprobar: 0,            // cuentas que esperan aprobación (solo lo cuenta un administrador)
     datos: { zonas: new Map(), arboles: new Map(), mediciones: new Map() },
     pendientes: new Map(),    // 'tabla:id' -> {k, tabla, id, t, error}
     meta: new Map(),
@@ -266,9 +267,29 @@
   async function actualizarPerfil() {
     if (!A.usuario) return;
     const { data, error } = await A.sb.from('perfiles').select('rol,nombre,email').eq('id', A.usuario.id).maybeSingle();
-    if (error) { if (esErrorRed(error)) throw error; return; }
-    A.perfil = data ? { rol: data.rol, nombre: data.nombre } : { rol: 'lector', nombre: A.usuario.email };
+    // Sin perfil guardado no se sabe qué puede ver la cuenta, así que el error detiene la sincronización
+    if (error) { if (esErrorRed(error) || !A.perfil) throw error; return; }
+    A.perfil = data ? { rol: data.rol, nombre: data.nombre } : { rol: 'pendiente', nombre: A.usuario.email };
     await fijarMeta('perfil', A.perfil);
+  }
+  async function contarPorAprobar() {
+    if (!A.perfil || A.perfil.rol !== 'admin') { A.porAprobar = 0; return; }
+    const { count, error } = await A.sb.from('perfiles').select('id', { count: 'exact', head: true }).eq('rol', 'pendiente');
+    if (error) { if (esErrorRed(error)) throw error; return; }
+    A.porAprobar = count || 0;
+  }
+  // Una cuenta sin aprobar no conserva datos del equipo en el dispositivo.
+  // Sus propios cambios sin subir se guardan, para enviarlos si la vuelven a aprobar.
+  async function vaciarDescargados() {
+    const quitar = TABLAS.map(tabla => [tabla, [...A.datos[tabla].keys()].filter(id => !A.pendientes.has(tabla + ':' + id))]);
+    const marcas = TABLAS.map(tabla => 'wm:' + tabla).filter(k => A.meta.has(k));
+    if (!marcas.length && !quitar.some(([, ids]) => ids.length)) return;
+    await transaccion([...TABLAS, 'meta'], t => {
+      for (const [tabla, ids] of quitar) for (const id of ids) t.objectStore(tabla).delete(id);
+      for (const k of marcas) t.objectStore('meta').delete(k);
+    });
+    for (const [tabla, ids] of quitar) for (const id of ids) A.datos[tabla].delete(id);
+    for (const k of marcas) A.meta.delete(k);
   }
 
   let enCurso = null, temporizador = 0;
@@ -288,6 +309,12 @@
         if (error && esErrorRed(error)) throw error;
         if (!data || !data.session) { A.estado = 'sin-sesion'; return; }
         await actualizarPerfil();
+        if (A.perfil.rol === 'pendiente') {
+          await vaciarDescargados();
+          A.porAprobar = 0; A.errorSync = null; A.estado = 'ok';
+          return;
+        }
+        await contarPorAprobar();
         await subir();
         await bajar();
         A.ultimaSync = new Date().toISOString();
@@ -366,7 +393,7 @@
   async function salir() {
     try { await A.sb.auth.signOut({ scope: 'local' }); } catch (e) { /* sin conexión: igual se cierra localmente */ }
     await borrarTodoLocal();
-    A.usuario = null; A.perfil = null; A.estado = 'inicio';
+    A.usuario = null; A.perfil = null; A.porAprobar = 0; A.estado = 'inicio';
     avisar();
   }
   function traducirAuth(e) {
@@ -403,7 +430,9 @@
   async function cambiarRol(id, rol) {
     const { error } = await A.sb.from('perfiles').update({ rol }).eq('id', id);
     if (error) throw new Error(/administrador/i.test(error.message) ? 'Debe quedar al menos un administrador.' : traducirError(error));
-    if (A.usuario && id === A.usuario.id) await actualizarPerfil();
+    if (A.usuario && id === A.usuario.id) { await actualizarPerfil(); sincronizar(); }
+    try { await contarPorAprobar(); } catch (e) { /* se vuelve a contar en la próxima sincronización */ }
+    avisar();
   }
 
   /* ---------------- Inicio ---------------- */
@@ -461,7 +490,10 @@
     get recuperando() { return A.recuperando; },
     get avisoEnlace() { return A.avisoEnlace; },
     get usuario() { return A.usuario; },
-    get rol() { return A.modo === 'local' ? 'admin' : (A.perfil && A.perfil.rol) || 'lector'; },
+    // Sin perfil todavía no se sabe el rol: se trata como pendiente hasta que llegue del servidor
+    get rol() { return A.modo === 'local' ? 'admin' : (A.perfil && A.perfil.rol) || 'pendiente'; },
+    get perfilCargado() { return A.modo === 'local' || !!A.perfil; },
+    get porAprobar() { return A.porAprobar; },
     get nombre() { return (A.perfil && A.perfil.nombre) || (A.usuario && A.usuario.email) || ''; },
     puedeEditar() { return A.modo === 'local' || ['admin', 'editor'].includes(this.rol); },
     esAdmin() { return A.modo === 'nube' && this.rol === 'admin'; },

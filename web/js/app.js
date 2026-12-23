@@ -71,6 +71,8 @@ function gauss(r) { let u = 0; while (!u) u = r(); return Math.sqrt(-2 * Math.lo
 function sw(c) { return `<span class="swatch" style="background:${c}"></span>`; }
 function hoyISO() { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); }
 const plural = (n, s, p) => `${n} ${n === 1 ? s : p}`;
+const ROLES = { admin: 'Administrador', editor: 'Editor', lector: 'Lector', pendiente: 'Sin acceso' };
+const rolTexto = r => ({ admin: 'administrador', editor: 'editor', lector: 'lector', pendiente: 'esperando aprobación' })[r] || r;
 // Preferencias de este dispositivo (zona habitual, tema). Si el navegador las bloquea, no pasa nada.
 function recordar(k, v) { try { localStorage.setItem('algarrobal-' + k, v); } catch (e) { /* modo privado */ } }
 function recordado(k) { try { return localStorage.getItem('algarrobal-' + k); } catch (e) { return null; } }
@@ -661,10 +663,10 @@ function viewDatos() {
       ${st.errores.length ? `<h3 style="margin:22px 0 8px">Cambios que no se pudieron subir</h3><div class="errs">${st.errores.map(p => `<div class="err-i"><strong>${esc(descErr(p))}</strong><p>${esc(p.error)}</p><button class="btn warn" data-act="descartar" data-k="${esc(p.k)}">Descartar mi cambio</button></div>`).join('')}</div><p class="note">Corrige el registro (por ejemplo, cambia el código repetido) y vuelve a sincronizar, o descarta tu cambio para quedarte con la versión del servidor. Si descartas un árbol repetido, las mediciones que hiciste en este dispositivo pasan al árbol que ya está en la nube.</p>` : ''}
     </section>
     <section class="blk"><h2>Tu cuenta</h2>
-      <p class="lead">${esc(Almacen.nombre)} (${esc(Almacen.usuario ? Almacen.usuario.email : '')}), rol ${esc(Almacen.rol)}. ${Almacen.rol === 'lector' ? 'Puedes consultar los datos; para registrar mediciones pide el rol de editor a un administrador.' : ''}</p>
+      <p class="lead">${esc(Almacen.nombre)} (${esc(Almacen.usuario ? Almacen.usuario.email : '')}), rol ${esc(rolTexto(Almacen.rol))}. ${Almacen.rol === 'lector' ? 'Puedes consultar los datos; para registrar mediciones pide el rol de editor a un administrador.' : ''}</p>
       <div class="row"><button class="btn sec" data-act="salir">Cerrar sesión</button></div>
     </section>
-    ${Almacen.esAdmin() ? `<section class="blk"><h2>Usuarios y permisos</h2><p class="lead">Quien crea una cuenta empieza como lector. Asigna editor a quienes registran datos y administrador a quienes gestionan el equipo.</p><div id="usuarios">${usuariosHTML()}</div></section>` : ''}`;
+    ${Almacen.esAdmin() ? `<section class="blk"><h2>Usuarios y permisos</h2><p class="lead">Las cuentas nuevas no ven ningún dato hasta que les asignas un rol: lector para consultar, editor para registrar datos y administrador para gestionar el equipo. Para quitarle el acceso a alguien, ponlo de nuevo como «Sin acceso».</p><div id="usuarios">${usuariosHTML()}</div></section>` : ''}`;
   }
   const instalar = S.instalar ? `<section class="blk"><h2>Instalar en este dispositivo</h2><p class="lead">Instala la app para abrirla desde la pantalla de inicio y usarla sin conexión en el campo.</p><button class="btn sec" data-act="instalar">Instalar Algarrobal</button></section>` : '';
   return `${sync}${instalar}
@@ -691,7 +693,11 @@ function usuariosHTML() {
   if (S.usuarios == null) { if (!S.cargandoUsuarios) cargarUsuarios(); return '<p class="muted">Cargando usuarios…</p>'; }
   if (S.usuarios.error) return `<p class="muted">${esc(S.usuarios.error)}</p>`;
   const yo = Almacen.usuario && Almacen.usuario.id;
-  return `<div class="tbl-wrap"><table><thead><tr><th>Nombre</th><th>Correo</th><th>Rol</th></tr></thead><tbody>${S.usuarios.map(u => `<tr><td>${esc(u.nombre || '—')}${u.id === yo ? ' <small class="muted">(tú)</small>' : ''}</td><td>${esc(u.email || '')}</td><td><select class="inline" data-rol="${esc(u.id)}" aria-label="Rol de ${esc(u.nombre || u.email)}">${['admin', 'editor', 'lector'].map(r => `<option value="${r}"${u.rol === r ? ' selected' : ''}>${{ admin: 'Administrador', editor: 'Editor', lector: 'Lector' }[r]}</option>`).join('')}</select></td></tr>`).join('')}</tbody></table></div>`;
+  // Las cuentas que esperan aprobación van primero, las más recientes arriba
+  const lista = [...S.usuarios.filter(u => u.rol === 'pendiente').reverse(), ...S.usuarios.filter(u => u.rol !== 'pendiente')];
+  const n = lista.filter(u => u.rol === 'pendiente').length;
+  const aviso = n ? `<p class="note" style="margin:0 0 14px">${n === 1 ? 'Una cuenta espera' : n + ' cuentas esperan'} tu aprobación. Elige su rol para darle acceso; si no conoces a esa persona, déjala sin acceso.</p>` : '';
+  return `${aviso}<div class="tbl-wrap"><table><thead><tr><th>Nombre</th><th>Correo</th><th>Rol</th></tr></thead><tbody>${lista.map(u => `<tr><td>${esc(u.nombre || '—')}${u.id === yo ? ' <small class="muted">(tú)</small>' : ''}${u.rol === 'pendiente' ? ' <span class="estado-p pend">Nueva</span>' : ''}</td><td>${esc(u.email || '')}</td><td><select class="inline" data-rol="${esc(u.id)}" aria-label="Rol de ${esc(u.nombre || u.email)}">${Object.keys(ROLES).map(r => `<option value="${r}"${u.rol === r ? ' selected' : ''}>${ROLES[r]}</option>`).join('')}</select></td></tr>`).join('')}</tbody></table></div>`;
 }
 async function cargarUsuarios() {
   S.cargandoUsuarios = true;
@@ -714,10 +720,10 @@ function discoLogin() {
 function campoClave(id, label, auto) {
   return `<label class="f clave">${label}<span class="cv"><input id="${id}" type="password" autocomplete="${auto}"><button type="button" class="ojo" data-act="ver-clave" data-t="${id}" aria-label="Mostrar la contraseña" aria-pressed="false">Ver</button></span></label>`;
 }
-function marcoLogin(titulo, intro, cuerpo, pie, msg, tipo) {
+function marcoLogin(titulo, intro, cuerpo, pie, msg, tipo, vista) {
   const aviso = msg || Almacen.avisoEnlace || (navigator.onLine ? '' : 'Necesitas conexión a internet para entrar por primera vez.');
   const cls = tipo || (Almacen.avisoEnlace || !navigator.onLine ? 'err' : '');
-  return `<div class="auth">
+  return `<div class="auth"${vista ? ` data-v="${vista}"` : ''}>
     <aside class="auth-art">
       ${discoLogin()}
       <div class="auth-art-t">
@@ -756,7 +762,7 @@ function viewLogin(msg, tipo) {
     </div>
     <p class="auth-alt">${reg ? '¿Ya tienes cuenta?' : '¿Primera vez aquí?'} <button class="enlace" data-act="login-modo" data-m="${reg ? 'entrar' : 'registro'}">${reg ? 'Inicia sesión' : 'Crea una cuenta'}</button></p>`;
   return marcoLogin(reg ? 'Crear cuenta' : 'Entrar a Algarrobal',
-    reg ? 'Quien crea la primera cuenta queda como administrador. Las siguientes empiezan como lector hasta que un administrador les dé permiso.'
+    reg ? 'Quien crea la primera cuenta queda como administrador. Las siguientes esperan a que un administrador las apruebe antes de ver los datos.'
         : 'Entra con tu cuenta del equipo. Después podrás trabajar sin conexión en el campo.',
     cuerpo, pie, msg, tipo);
 }
@@ -765,6 +771,25 @@ function viewClaveNueva(msg, tipo) {
     campoClave('lClave', 'Contraseña nueva', 'new-password') + campoClave('lClave2', 'Repite la contraseña', 'new-password') + '<p class="pista">Mínimo 6 caracteres.</p>',
     `<div class="auth-acc"><button class="btn grande" data-act="guardar-clave">Guardar y entrar</button><button class="enlace" data-act="cancelar-recuperacion">Cancelar</button></div>`,
     msg, tipo);
+}
+function viewPendiente() {
+  const st = Almacen.estado(); const ocupada = st.estado === 'sincronizando';
+  const salir = '<button class="enlace" data-act="salir">Cerrar sesión</button>';
+  let msg = S.msgEspera || '', tipo = S.msgEspera ? 'ok' : '';
+  if (st.estado === 'sin-sesion') { msg = 'Tu sesión venció. Entra de nuevo para comprobar si ya te aprobaron.'; tipo = 'err'; }
+  else if (!navigator.onLine || st.estado === 'offline') { msg = 'Sin conexión. Cuando vuelva el internet podrás comprobar si ya te aprobaron.'; tipo = 'err'; }
+  else if (st.estado === 'error' && st.errorSync) { msg = 'No se pudo consultar tu cuenta: ' + st.errorSync; tipo = 'err'; }
+  const boton = st.estado === 'sin-sesion'
+    ? '<button class="btn grande" data-act="relogin">Iniciar sesión</button>'
+    : `<button class="btn grande" data-act="comprobar-cuenta"${ocupada ? ' disabled' : ''}>${ocupada ? 'Comprobando…' : 'Comprobar de nuevo'}</button>`;
+  if (!Almacen.perfilCargado) {
+    return marcoLogin('Revisando tu cuenta…', 'Estamos consultando qué permisos tiene tu cuenta.', '', `<div class="auth-acc">${boton}${salir}</div>`, msg, tipo, 'espera');
+  }
+  const email = Almacen.usuario ? Almacen.usuario.email : '';
+  return marcoLogin('Tu cuenta espera aprobación',
+    `Ya creaste tu cuenta${email ? ` (${esc(email)})` : ''}. Un administrador del equipo tiene que aprobarla antes de que puedas ver y registrar datos. Avísale que ya te registraste.`,
+    '<p class="pista">Esta pantalla se actualiza sola cada pocos minutos mientras la tengas abierta.</p>',
+    `<div class="auth-acc">${boton}${salir}</div>`, msg, tipo, 'espera');
 }
 function msgLogin(t, tipo) { const m = $('#lMsg'); if (m) { m.textContent = t; m.className = 'msg ' + (tipo || ''); } }
 function ocupado(on, texto) {
@@ -797,7 +822,7 @@ async function accionLogin(tipo) {
   try {
     if (tipo === 'registrar') {
       const r = await Almacen.registrarse(nombre, email, clave);
-      if (r.confirmar) { S.loginModo = 'entrar'; S.loginVista = 'entrar'; $('#main').innerHTML = viewLogin(); msgLogin('Te enviamos un correo para confirmar la cuenta. Confírmala y luego inicia sesión.', 'ok'); return; }
+      if (r.confirmar) { S.loginModo = 'entrar'; S.loginVista = 'entrar'; $('#main').innerHTML = viewLogin(); msgLogin('Te enviamos un correo para confirmar la cuenta. Confírmala y luego inicia sesión. Si el equipo ya tiene administrador, también deberá aprobarla.', 'ok'); return; }
     } else await Almacen.entrar(email, clave);
     cerrarDlg(); S.usuarios = null; render();
   } catch (e) { ocupado(false); msgLogin(e.message, 'err'); }
@@ -1276,19 +1301,30 @@ function renderTabs() {
 }
 function renderCabecera() {
   const st = Almacen.estado(); const e = textoEstado(st);
-  const sinSesion = st.modo === 'nube' && !Almacen.usuario;
-  // Antes de iniciar sesión no hay nada que sincronizar, así que el indicador se oculta
+  const sinSesion = st.modo === 'nube' && (!Almacen.usuario || Almacen.rol === 'pendiente');
+  // Antes de iniciar sesión, o mientras la cuenta espera aprobación, no hay nada que sincronizar
   const b = $('#sync');
   b.className = 'sync ' + e.cls + (sinSesion ? ' hidden' : '');
   b.querySelector('span').textContent = e.txt;
-  $('#quien').textContent = st.modo === 'nube' && Almacen.usuario ? `${Almacen.nombre}, ${Almacen.rol}` : '';
+  $('#quien').textContent = st.modo === 'nube' && Almacen.usuario && Almacen.perfilCargado ? `${Almacen.nombre}, ${rolTexto(Almacen.rol)}` : '';
 }
 function render(desdeDatos) {
   construir(); const C = computeAll(); S.C = C;
   renderCabecera();
   const main = $('#main');
-  const sinSesion = Almacen.modo === 'nube' && !Almacen.usuario;
-  $('#tabsBar').classList.toggle('hidden', sinSesion);
+  // El enlace de recuperación ya abre una sesión, pero primero hay que crear la contraseña
+  const sinSesion = Almacen.modo === 'nube' && (!Almacen.usuario || Almacen.recuperando);
+  const enEspera = !sinSesion && Almacen.modo === 'nube' && Almacen.rol === 'pendiente';
+  $('#tabsBar').classList.toggle('hidden', sinSesion || enEspera);
+  if (enEspera) {
+    // Solo se cambia el formulario, para no repetir la animación del tronco en cada sincronización
+    const actual = main.querySelector('.auth[data-v="espera"] .auth-in');
+    if (!actual) { main.innerHTML = viewPendiente(); return; }
+    const t = document.createElement('div'); t.innerHTML = viewPendiente();
+    actual.replaceWith(t.querySelector('.auth-in'));
+    return;
+  }
+  S.msgEspera = null;
   if (sinSesion) {
     const clave = (Almacen.recuperando ? 'nueva' : S.loginModo) + (Almacen.avisoEnlace ? '!' : '');
     if (!main.querySelector('.auth') || S.loginVista !== clave) { S.loginVista = clave; main.innerHTML = viewLogin(); }
@@ -1299,6 +1335,7 @@ function render(desdeDatos) {
   const V = { campo: viewCampo, panorama: viewPanorama, zonas: viewZonas, arboles: viewArboles, crecimiento: viewCrecimiento, fisiologia: viewFisiologia, genetica: viewGenetica, datos: viewDatos }[S.tab] || viewPanorama;
   let banner = '';
   if (Almacen.modo === 'nube' && Almacen.estado().estado === 'sin-sesion') banner = `<div class="banner"><p>Tu sesión venció. Tus datos siguen guardados en este dispositivo; entra de nuevo para sincronizarlos.</p><button class="btn" data-act="relogin">Iniciar sesión</button></div>`;
+  else if (Almacen.esAdmin() && Almacen.porAprobar) banner = `<div class="banner"><p>${Almacen.porAprobar === 1 ? 'Una cuenta nueva espera' : Almacen.porAprobar + ' cuentas nuevas esperan'} tu aprobación.</p><button class="btn" data-act="ir-usuarios">Revisar cuentas</button></div>`;
   const animar = S.animar; S.animar = false;
   try { main.innerHTML = banner + V(C); if (animar) { main.classList.remove('entra'); void main.offsetWidth; main.classList.add('entra'); } } catch (e) { console.error(e); main.innerHTML = '<p>Algo falló al mostrar esta sección. Revisa los datos importados o recarga la página.</p>'; }
   if (aid) { const el = document.getElementById(aid); if (el) { el.focus(); if (sel && el.setSelectionRange) try { el.setSelectionRange(sel[0], sel[1]); } catch (e) { /* nada */ } } }
@@ -1338,6 +1375,19 @@ document.addEventListener('click', async e => {
     case 'exp-zonas': descargar('resumen_zonas_algarrobos.csv', csvZonas()); break;
     case 'exp-json': descargar(`respaldo_algarrobal_${hoyISO()}.json`, respaldoJSON(), 'application/json'); break;
     case 'sincronizar': Almacen.sincronizar(); break;
+    case 'comprobar-cuenta': {
+      S.msgEspera = null;
+      await Almacen.sincronizar();
+      if (Almacen.rol === 'pendiente') { if (Almacen.estado().estado === 'ok') S.msgEspera = 'Tu cuenta todavía espera aprobación. Vuelve a comprobar más tarde.'; render(); }
+      else { S.animar = true; renderTabs(); render(); toast('Tu cuenta ya tiene acceso.'); }
+      break;
+    }
+    case 'ir-usuarios': {
+      S.tab = 'datos'; S.usuarios = null; S.animar = true; renderTabs(); render();
+      // La barra de pestañas queda fija arriba: se baja lo justo para que no tape el título
+      const u = $('#usuarios'); if (u) window.scrollTo({ top: u.closest('section').getBoundingClientRect().top + window.scrollY - $('#tabsBar').offsetHeight - 12 });
+      break;
+    }
     case 'reintentar': Almacen.reintentar(); break;
     case 'descartar': if (await askConfirm('Se descartará tu cambio y se recuperará la versión guardada en el servidor.', 'Descartar')) Almacen.descartarPendiente(el.dataset.k); break;
     case 'salir': {

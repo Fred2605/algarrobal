@@ -7,7 +7,7 @@
 --
 --  Contenido
 --    1. Extensiones
---    2. Usuarios y roles (admin, editor, lector)
+--    2. Usuarios y roles (admin, editor, lector, pendiente)
 --    3. Tablas: zonas, arboles, mediciones
 --    4. Reglas de seguridad (Row Level Security)
 --    5. Vistas de análisis (crecimiento por árbol y resumen por zona)
@@ -27,19 +27,34 @@ create extension if not exists pgcrypto with schema extensions;
 --    admin  : todo, incluido asignar roles
 --    editor : registra y modifica zonas, árboles y mediciones
 --    lector : solo consulta
---    La primera persona que se registra queda como admin.
+--    pendiente : cuenta nueva sin acceso a los datos hasta que un
+--                administrador le asigne otro rol
+--    La primera persona que se registra queda como admin; las demás
+--    quedan pendientes de aprobación.
 -- ---------------------------------------------------------------------
 create table if not exists public.perfiles (
   id      uuid primary key references auth.users(id) on delete cascade,
   email   text,
   nombre  text,
-  rol     text not null default 'lector' check (rol in ('admin','editor','lector')),
+  rol     text not null default 'pendiente' check (rol in ('admin','editor','lector','pendiente')),
   creado  timestamptz not null default now()
 );
+
+-- Bases creadas con la primera versión: se agrega el rol «pendiente».
+-- Las cuentas que ya existían conservan su rol.
+alter table public.perfiles drop constraint if exists perfiles_rol_check;
+alter table public.perfiles add constraint perfiles_rol_check
+  check (rol in ('admin','editor','lector','pendiente'));
+alter table public.perfiles alter column rol set default 'pendiente';
 
 create or replace function public.rol_actual() returns text
 language sql stable security definer set search_path = public as $$
   select rol from public.perfiles where id = auth.uid()
+$$;
+
+create or replace function public.puede_leer() returns boolean
+language sql stable security definer set search_path = public as $$
+  select coalesce((select rol in ('admin','editor','lector') from public.perfiles where id = auth.uid()), false)
 $$;
 
 create or replace function public.puede_editar() returns boolean
@@ -52,7 +67,8 @@ language sql stable security definer set search_path = public as $$
   select coalesce((select rol = 'admin' from public.perfiles where id = auth.uid()), false)
 $$;
 
--- Crea el perfil al registrarse un usuario
+-- Crea el perfil al registrarse un usuario: la primera cuenta es admin,
+-- las siguientes esperan aprobación
 create or replace function public.nuevo_usuario() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
@@ -61,7 +77,7 @@ begin
     new.id,
     new.email,
     coalesce(nullif(new.raw_user_meta_data->>'nombre',''), split_part(new.email,'@',1)),
-    case when exists (select 1 from public.perfiles where rol = 'admin') then 'lector' else 'admin' end
+    case when exists (select 1 from public.perfiles where rol = 'admin') then 'pendiente' else 'admin' end
   )
   on conflict (id) do nothing;
   return new;
@@ -226,8 +242,10 @@ create trigger marcar_mediciones before insert or update on public.mediciones
 
 -- ---------------------------------------------------------------------
 -- 4. SEGURIDAD (Row Level Security)
---    Solo usuarios con sesión iniciada ven datos.
---    Editores y administradores pueden escribir.
+--    Ven los datos los lectores, editores y administradores; una cuenta
+--    pendiente no ve nada hasta que la aprueben. Editores y
+--    administradores escriben; solo los administradores borran.
+--    Cada persona ve su propio perfil; los administradores ven todos.
 -- ---------------------------------------------------------------------
 alter table public.perfiles   enable row level security;
 alter table public.zonas      enable row level security;
@@ -237,7 +255,7 @@ alter table public.mediciones enable row level security;
 drop policy if exists "ver perfiles"        on public.perfiles;
 drop policy if exists "admin cambia roles"  on public.perfiles;
 create policy "ver perfiles" on public.perfiles
-  for select to authenticated using (true);
+  for select to authenticated using (id = auth.uid() or public.es_admin());
 create policy "admin cambia roles" on public.perfiles
   for update to authenticated using (public.es_admin()) with check (public.es_admin());
 
@@ -249,7 +267,7 @@ begin
     execute format('drop policy if exists "crear" on public.%I', t);
     execute format('drop policy if exists "editar" on public.%I', t);
     execute format('drop policy if exists "borrar" on public.%I', t);
-    execute format('create policy "leer" on public.%I for select to authenticated using (true)', t);
+    execute format('create policy "leer" on public.%I for select to authenticated using (public.puede_leer())', t);
     execute format('create policy "crear" on public.%I for insert to authenticated with check (public.puede_editar())', t);
     execute format('create policy "editar" on public.%I for update to authenticated using (public.puede_editar()) with check (public.puede_editar())', t);
     execute format('create policy "borrar" on public.%I for delete to authenticated using (public.es_admin())', t);

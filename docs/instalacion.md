@@ -20,6 +20,8 @@ Se hace una sola vez y toma unos 20 minutos.
 
 Esto crea las tablas `zonas`, `arboles`, `mediciones` y `perfiles`, las reglas de seguridad y dos vistas de análisis (`v_crecimiento_arboles` y `v_resumen_zonas`). Se puede volver a ejecutar sin perder datos.
 
+**Si ya tenías Algarrobal funcionando** con una versión anterior, vuelve a ejecutar el `esquema.sql` completo para actualizar la base. Las cuentas que ya existen conservan su rol; desde ese momento, las cuentas nuevas esperan la aprobación de un administrador.
+
 ### 3. Configurar el acceso de usuarios
 
 En **Authentication**:
@@ -57,16 +59,19 @@ Luego vuelve al paso 3 y pon esa dirección como Site URL.
 
 ### 6. Crear las cuentas del equipo
 
-1. Abre la app y pulsa **Crear una cuenta nueva**. **La primera cuenta queda como administrador.**
-2. Las demás personas crean su cuenta y empiezan como **lector** (solo consultan).
-3. El administrador entra a **Datos y sincronización > Usuarios y permisos** y asigna **Editor** a quienes registran datos, o **Administrador** a quienes gestionan el equipo.
-4. **Cierra el registro cuando todo el equipo tenga cuenta.** Un lector ve todos los datos, incluidas las coordenadas de cada árbol, y mientras el registro esté abierto cualquiera que conozca la dirección de la app puede crearse una cuenta de lector. En Supabase, en **Authentication > Sign In / Providers**, desactiva **Allow new users to sign up**.
+1. Abre la app y pulsa **Crea una cuenta**. **La primera cuenta queda como administrador.**
+2. Las demás personas crean su cuenta y ven la pantalla **Tu cuenta espera aprobación**. Hasta que las apruebes no ven ningún dato.
+3. Como administrador verás el aviso **Una cuenta nueva espera tu aprobación**. Pulsa **Revisar cuentas** (o ve a **Datos y sincronización > Usuarios y permisos**) y elige el rol de cada cuenta nueva: **Lector** para consultar, **Editor** para registrar datos o **Administrador** para gestionar el equipo. Si no conoces a quien se registró, déjala en **Sin acceso**.
+4. La persona aprobada entra sola a los pocos minutos, o al pulsar **Comprobar de nuevo**.
 
-Con el registro cerrado, para sumar a alguien ve a **Authentication > Users > Add user > Send invitation**. Le llega un correo; el enlace abre la app en la pantalla **Crea tu contraseña nueva** y entra como lector hasta que le asignes otro rol.
+Para quitarle el acceso a alguien, ponle de nuevo **Sin acceso**. La próxima vez que su app se sincronice, se borran los datos del equipo guardados en su celular.
+
+Como nadie ve datos sin tu aprobación, puedes dejar abierto el registro. Si prefieres cerrarlo cuando todo el equipo tenga cuenta, en Supabase ve a **Authentication > Sign In / Providers** y desactiva **Allow new users to sign up**. Con el registro cerrado, para sumar a alguien ve a **Authentication > Users > Add user > Send invitation**. Le llega un correo; el enlace abre la app en la pantalla **Crea tu contraseña nueva** y después su cuenta espera tu aprobación como cualquier otra.
 
 | Rol | Puede |
 |---|---|
-| Lector | Ver todo, exportar |
+| Sin acceso | Nada todavía: espera la aprobación de un administrador. Así empieza toda cuenta nueva, salvo la primera |
+| Lector | Ver todo, incluidas las coordenadas de cada árbol, y exportar |
 | Editor | Además crear y editar zonas, árboles y mediciones; importar CSV |
 | Administrador | Además asignar roles. Siempre debe quedar al menos uno |
 

@@ -13,10 +13,18 @@ const TIPOS = {
   '.png': 'image/png', '.ico': 'image/x-icon', '.txt': 'text/plain; charset=utf-8',
 };
 
-export function servir(puerto = 0) {
+// reemplazos: { 'config.js': 'contenido', ... } sirve esos archivos con otro contenido
+// (las pruebas lo usan para conectar la app a un Supabase simulado).
+export function servir(puerto = 0, reemplazos = {}) {
   const servidor = http.createServer((req, res) => {
     let ruta = decodeURIComponent(new URL(req.url, 'http://x').pathname);
     if (ruta.endsWith('/')) ruta += 'index.html';
+    const propio = reemplazos[ruta.replace(/^\//, '')];
+    if (propio != null) {
+      res.writeHead(200, { 'Content-Type': TIPOS[path.extname(ruta)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
+      res.end(propio);
+      return;
+    }
     const archivo = path.join(RAIZ, path.normalize(ruta));
     if (!archivo.startsWith(RAIZ)) { res.writeHead(403).end(); return; }
     fs.readFile(archivo, (err, datos) => {
