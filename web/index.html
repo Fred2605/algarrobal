@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Algarrobal: monitoreo de algarrobos en bosque seco</title>
+<meta name="description" content="Registro de zonas, árboles, crecimiento, fisiología y genética del algarrobo en bosque seco. Funciona sin conexión.">
+<meta name="theme-color" content="#46663A">
+<meta name="format-detection" content="telephone=no">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="iconos/icono.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="iconos/icono-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="estilos.css">
+</head>
+<body>
+<header class="top">
+  <div class="wrap top-in">
+    <div class="brand">
+      <svg viewBox="0 0 46 46" aria-hidden="true">
+        <circle cx="23" cy="23" r="21" fill="var(--bark)"/>
+        <circle cx="23" cy="23" r="18.5" fill="var(--wood)"/>
+        <g fill="none" stroke="var(--ring)" stroke-width="1">
+          <circle cx="22" cy="24" r="15"/><circle cx="21.6" cy="24.3" r="11.5"/><circle cx="21.3" cy="24.6" r="8"/><circle cx="21" cy="24.8" r="4.5"/>
+        </g>
+        <circle cx="20.8" cy="25" r="1.4" fill="var(--bark)"/>
+      </svg>
+      <div>
+        <h1>Algarrobal</h1>
+        <p>Monitoreo de algarrobos en bosque seco</p>
+      </div>
+    </div>
+    <div class="top-r">
+      <div class="top-btns">
+        <button class="tema" id="tema" data-act="tema" type="button" title="Cambiar el tema">🌗</button>
+        <button class="sync" id="sync" data-act="ir-datos" type="button"><i></i><span>Cargando…</span></button>
+      </div>
+      <span class="quien" id="quien"></span>
+    </div>
+  </div>
+</header>
+<nav class="tabs-bar" id="tabsBar" aria-label="Secciones">
+  <div class="wrap tabs" role="tablist" id="tabs"></div>
+</nav>
+<main class="wrap" id="main"><p class="muted">Cargando…</p></main>
+<dialog id="dlg" aria-modal="true"></dialog>
+<dialog id="conf" aria-modal="true"></dialog>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="config.js"></script>
+<script src="vendor/supabase.js"></script>
+<script src="js/almacen.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

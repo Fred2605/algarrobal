@@ -1,0 +1,9 @@
+zona,codigo,especie,fecha,dap_cm,altura_m,copa_m,sanidad,forma,espinas,grupo_genetico
+Prueba Norte,N-01,Neltuma pallida,15/03/2024,10.0,3.0,2.0,0,Fuste único,Escasas,G1
+Prueba Norte,N-02,Neltuma pallida,15/03/2024,20.0,4.5,3.5,0,Fuste único,Escasas,G1
+Prueba Norte,N-03,Neltuma pallida,15/03/2024,30.0,6.0,5.0,0,Multifustal,Abundantes,G2
+Prueba Norte,N-04,Neltuma pallida,15/03/2024,40.0,7.0,6.5,0,Fuste único,Escasas,G2
+Prueba Sur,S-01,Neltuma pallida,15/03/2024,15.0,3.5,2.5,0,Multifustal,Abundantes,G1
+Prueba Sur,S-02,Neltuma pallida,15/03/2024,25.0,4.8,3.8,0,Multifustal,Escasas,G1
+Prueba Sur,S-03,Híbrido o indeterminado,15/03/2024,35.0,5.5,4.8,0,Fuste único,Abundantes,G2
+Prueba Sur,S-04,Neltuma pallida,15/03/2024,45.0,6.2,6.0,0,Fuste único,Ausentes,G1

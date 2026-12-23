@@ -1,0 +1,6 @@
+node_modules/
+*.log
+.env
+.env.*
+# Si guardas aquí la configuración real de Supabase, que no se suba
+config-supabase*.js

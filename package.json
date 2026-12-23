@@ -1,0 +1,21 @@
+{
+  "name": "algarrobal",
+  "version": "1.0.0",
+  "private": true,
+  "description": "App web instalable para monitorear algarrobos en bosque seco, con registro de campo sin conexión.",
+  "type": "module",
+  "scripts": {
+    "servir": "node pruebas/servidor.mjs",
+    "prueba:esquema": "node pruebas/esquema.mjs",
+    "prueba:navegador": "node pruebas/navegador.mjs",
+    "prueba": "npm run prueba:esquema && npm run prueba:navegador"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.6.4",
+    "@electric-sql/pglite-postgis": "0.3.4",
+    "puppeteer-core": "26.3.0"
+  }
+}

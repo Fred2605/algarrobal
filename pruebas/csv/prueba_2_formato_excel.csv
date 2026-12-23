@@ -1,0 +1,4 @@
+zona;codigo;fecha;dap_cm;altura_m;copa_m;sanidad
+Prueba Formato;F-01;10/05/2025;18,5;4,2;3,1;Sano
+Prueba Formato;F-01;10/05/2026;19,7;4,5;3,4;Daño leve
+Prueba Formato;F-02;10/05/2026;27,3;5,8;4,6;daño moderado

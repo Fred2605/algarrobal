@@ -1,0 +1,65 @@
+name: Pruebas
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  esquema:
+    name: Esquema SQL (PostgreSQL + PostGIS en PGlite)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run prueba:esquema
+
+  navegador:
+    name: App en el navegador (Chrome + Puppeteer)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Revisar la sintaxis de JavaScript
+        run: for f in web/js/*.js web/sw.js pruebas/*.mjs; do node --check "$f"; done
+      - run: npm run prueba:navegador
+
+  # La demo solo se publica desde main y si pasaron las dos suites
+  demo:
+    name: Publicar la demo en GitHub Pages
+    needs: [esquema, navegador]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.publicar.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Comprobar que config.js está vacío (la demo funciona en modo local)
+        run: |
+          grep -q "supabaseUrl: ''" web/config.js && grep -q "supabaseAnonKey: ''" web/config.js \
+            || { echo "web/config.js tiene datos de un proyecto de Supabase; la demo pública debe ir en modo local."; exit 1; }
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: web
+      - id: publicar
+        uses: actions/deploy-pages@v5
