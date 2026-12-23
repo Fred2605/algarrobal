@@ -227,9 +227,18 @@ async function abrirDispositivo() {
   await pg.exposeFunction('__supabaseSimulado', (m) => sim.atender(m));
   // Se espera la pantalla de inicio y no a que la red quede quieta (las fuentes vienen de internet)
   await pg.goto(baseNube, { waitUntil: 'domcontentloaded' });
-  await pg.waitForSelector('#main h1', { timeout: 20000 });
+  await pg.waitForSelector('#main .auth h1', { timeout: 20000 });
   return pg;
 }
+// La app redibuja la pantalla en cada sincronización. Un clic de Puppeteer busca el elemento y
+// luego hace clic, y entre ambos pasos el elemento puede haberse reemplazado; por eso aquí se
+// busca y se pulsa en un solo paso dentro de la página. Si el botón está desactivado (por ejemplo,
+// mientras sincroniza), se espera a que se active.
+const pulsar = async (pg, sel) => {
+  const activo = `${sel}:not([disabled])`;
+  await pg.waitForSelector(activo, { timeout: 15000 });
+  await pg.$eval(activo, (el) => el.click());
+};
 const titulo = (pg) => pg.$eval('#main h1', (h) => h.textContent.trim()).catch(() => '');
 const esperarTitulo = (pg, t) => pg.waitForFunction((t) => document.querySelector('#main h1')?.textContent.trim() === t, { timeout: 15000 }, t).catch(() => {});
 const conPestanas = (pg) => pg.$eval('#tabsBar', (e) => !e.classList.contains('hidden'));
@@ -242,14 +251,16 @@ const accionConAviso = async (pg, fn) => {
   return avisoEn(pg);
 };
 async function registrar(pg, nombre, email, clave) {
-  await pg.click('[data-act="login-modo"][data-m="registro"]');
+  await pulsar(pg, '[data-act="login-modo"][data-m="registro"]');
   await pg.type('#lNombre', nombre); await pg.type('#lEmail', email); await pg.type('#lClave', clave);
-  await pg.click('[data-act="registrar"]');
+  await pulsar(pg, '[data-act="registrar"]');
 }
 const usuarios = (pg) => pg.$$eval('#usuarios tbody tr', (trs) => trs.map((tr) => [...tr.cells].slice(0, 2).map((c) => c.innerText.trim()).join(' · ')));
 async function cambiarRol(pg, email, rol) {
   await pg.waitForSelector('#usuarios select[data-rol]', { timeout: 10000 });
-  return accionConAviso(pg, () => pg.select(`#usuarios select[data-rol="${sim.cuenta(email).id}"]`, rol));
+  return accionConAviso(pg, () => pg.$eval(`#usuarios select[data-rol="${sim.cuenta(email).id}"]`, (el, v) => {
+    el.value = v; el.dispatchEvent(new Event('change', { bubbles: true }));
+  }, rol));
 }
 
 try {
@@ -259,9 +270,9 @@ try {
   await ana.waitForFunction(() => Almacen.rol === 'admin' && !document.querySelector('#tabsBar').classList.contains('hidden'), { timeout: 15000 }).catch(() => {});
   check('la primera cuenta queda como administradora y entra a la app', sim.cuenta('ana@ejemplo.org').rol === 'admin' && await conPestanas(ana));
 
-  await ana.click('#tabs [data-k="datos"]');
+  await pulsar(ana, '#tabs [data-k="datos"]');
   await ana.waitForSelector('[data-act="ejemplo-cargar"]');
-  await ana.click('[data-act="ejemplo-cargar"]');
+  await pulsar(ana, '[data-act="ejemplo-cargar"]');
   await ana.waitForFunction(() => Almacen.todos('mediciones').length === 282 && Almacen.estado().pendientes === 0 && Almacen.estado().estado === 'ok', { timeout: 30000 }).catch(() => {});
   check('los datos de ejemplo se suben a la nube', JSON.stringify(sim.contar()) === '[4,94,282]', JSON.stringify(sim.contar()));
 
@@ -271,7 +282,7 @@ try {
   check('una cuenta nueva queda en espera y ve esa pantalla, sin pestañas',
     sim.cuenta('beto@ejemplo.org').rol === 'pendiente' && (await titulo(beto)) === 'Tu cuenta espera aprobación' && !(await conPestanas(beto)), await titulo(beto));
   check('la cuenta en espera no recibe datos', JSON.stringify(await cuentaEn(beto)) === '[0,0,0]', JSON.stringify(await cuentaEn(beto)));
-  await beto.click('[data-act="comprobar-cuenta"]');
+  await pulsar(beto, '[data-act="comprobar-cuenta"]');
   await beto.waitForFunction(() => /todavía espera/.test(document.querySelector('#lMsg')?.textContent || ''), { timeout: 10000 }).catch(() => {});
   check('«Comprobar de nuevo» avisa que sigue en espera', /todavía espera/.test(await beto.$eval('#lMsg', (e) => e.textContent).catch(() => '')));
 
@@ -279,7 +290,7 @@ try {
   await ana.waitForSelector('.banner [data-act="ir-usuarios"]', { timeout: 10000 }).catch(() => {});
   const banner = await ana.$eval('.banner', (e) => e.textContent.trim()).catch(() => '');
   check('la administradora ve el aviso de la cuenta por aprobar', banner.includes('Una cuenta nueva espera tu aprobación'), banner);
-  await ana.click('.banner [data-act="ir-usuarios"]');
+  await pulsar(ana, '.banner [data-act="ir-usuarios"]');
   await ana.waitForSelector('#usuarios select[data-rol]', { timeout: 10000 }).catch(() => {});
   const lista = await usuarios(ana);
   check('la lista de usuarios muestra primero la cuenta nueva', lista.length === 2 && lista[0] === 'Beto Nueva · beto@ejemplo.org', lista.join(' | '));
@@ -288,11 +299,11 @@ try {
   await ana.waitForFunction(() => !document.querySelector('.banner'), { timeout: 5000 }).catch(() => {});
   check('al aprobarla desaparece el aviso', !(await ana.$('.banner')));
 
-  const accesoBeto = await accionConAviso(beto, () => beto.click('[data-act="comprobar-cuenta"]'));
+  const accesoBeto = await accionConAviso(beto, () => pulsar(beto, '[data-act="comprobar-cuenta"]'));
   await beto.waitForFunction(() => Almacen.todos('mediciones').length === 282, { timeout: 20000 }).catch(() => {});
   check('Beto entra a la app con un aviso y recibe los datos', accesoBeto === 'Tu cuenta ya tiene acceso.' && await conPestanas(beto)
     && JSON.stringify(await cuentaEn(beto)) === '[4,94,282]', accesoBeto + ' ' + JSON.stringify(await cuentaEn(beto)));
-  await beto.click('#tabs [data-k="campo"]');
+  await pulsar(beto, '#tabs [data-k="campo"]');
   await beto.waitForFunction(() => document.querySelector('#main').innerText.includes('solo lectura'), { timeout: 5000 }).catch(() => {});
   check('como lector no puede registrar datos', await beto.evaluate(() => !Almacen.puedeEditar()) && (await beto.$eval('#main', (m) => m.innerText)).includes('solo lectura')
     && (await beto.$eval('#quien', (e) => e.textContent)) === 'Beto, lector');
@@ -312,11 +323,11 @@ try {
   await esperarTitulo(beto, 'Crea tu contraseña nueva');
   check('el enlace de recuperación pide la contraseña nueva aunque ya haya sesión', (await titulo(beto)) === 'Crea tu contraseña nueva', await titulo(beto));
   await beto.type('#lClave', 'otra-clave-beto'); await beto.type('#lClave2', 'otra-clave-beto');
-  const claveNueva = await accionConAviso(beto, () => beto.click('[data-act="guardar-clave"]'));
+  const claveNueva = await accionConAviso(beto, () => pulsar(beto, '[data-act="guardar-clave"]'));
   await esperarTitulo(beto, 'Tu cuenta espera aprobación');
   check('guarda la contraseña nueva y vuelve a la pantalla de espera', claveNueva === 'Contraseña actualizada.' && sim.cuenta('beto@ejemplo.org').clave === 'otra-clave-beto'
     && (await titulo(beto)) === 'Tu cuenta espera aprobación', claveNueva + ' ' + (await titulo(beto)));
-  await beto.click('[data-act="salir"]');
+  await pulsar(beto, '[data-act="salir"]');
   await esperarTitulo(beto, 'Entrar a Algarrobal');
   check('cerrar sesión desde la pantalla de espera vuelve al inicio', (await titulo(beto)) === 'Entrar a Algarrobal');
 } catch (e) {
