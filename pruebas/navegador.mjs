@@ -49,15 +49,13 @@ const resultados = [];
 const check = (nombre, ok, detalle = '') => resultados.push({ nombre, ok: !!ok, detalle });
 const tab = async (k) => { await p.click(`#tabs [data-k="${k}"]`); await espera(400); };
 const toast = () => p.$eval('#toast', (t) => t.textContent.trim()).catch(() => '');
-// «7 zonas, 106 árboles y 297 mediciones en este dispositivo» → [7, 106, 297]
-const cuenta = () => p.evaluate(() => document.querySelector('#main').innerText
-  .match(/(\d[\d.]*) zonas?, (\d[\d.]*) árbol(?:es)? y (\d[\d.]*) medici/)?.slice(1).map((x) => +x.replace(/\./g, '')) || null);
+// [zonas, árboles, mediciones] guardados en el dispositivo. Se leen de los datos y no del texto
+// de la pantalla, que se redibuja en el cuadro siguiente y puede ir un paso atrás.
+const cuenta = () => p.evaluate(() => ['zonas', 'arboles', 'mediciones'].map((t) => Almacen.todos(t).length));
 const confirmar = async () => { await p.waitForSelector('#conf[open] #cSi', { timeout: 5000 }); await p.click('#cSi'); };
 // Espera a que los conteos de «Datos y sincronización» lleguen a un valor (las escrituras en IndexedDB son asíncronas)
-const esperarCuenta = (esperado) => p.waitForFunction((e) => {
-  const m = document.querySelector('#main').innerText.match(/(\d[\d.]*) zonas?, (\d[\d.]*) árbol(?:es)? y (\d[\d.]*) medici/);
-  return m && JSON.stringify(m.slice(1).map((x) => +x.replace(/\./g, ''))) === e;
-}, { timeout: 15000 }, JSON.stringify(esperado)).catch(() => {});
+const esperarCuenta = (esperado) => p.waitForFunction((e) => JSON.stringify(['zonas', 'arboles', 'mediciones'].map((t) => Almacen.todos(t).length)) === e,
+  { timeout: 15000 }, JSON.stringify(esperado)).catch(() => {});
 // Cada acción muestra un aviso: se vacía antes y se espera el nuevo, para no leer el de la acción anterior
 const vaciarAviso = () => p.$eval('#toast', (t) => { t.textContent = ''; });
 const esperarAviso = () => p.waitForFunction(() => document.querySelector('#toast').textContent.trim() !== '', { timeout: 10000 }).catch(() => {});
@@ -172,6 +170,8 @@ try {
   await p.reload({ waitUntil: 'networkidle0' }); await espera(800);
   await tab('datos');
   check('los datos siguen ahí al recargar', JSON.stringify(await cuenta()) === JSON.stringify(total));
+  const enPantalla = await p.waitForFunction((t) => document.querySelector('#main').innerText.includes(`${t[0]} zonas, ${t[1]} árboles y ${t[2]} mediciones`), { timeout: 5000 }, total).then(() => true).catch(() => false);
+  check('la pantalla de datos muestra esos conteos', enPantalla);
   check('el service worker queda activo', await p.evaluate(async () => !!(await navigator.serviceWorker.getRegistration())?.active));
   await p.setOfflineMode(true);
   await p.reload({ waitUntil: 'domcontentloaded' }).catch(() => {});

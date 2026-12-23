@@ -77,7 +77,7 @@ flowchart LR
 Cada cambio pasa por [GitHub Actions](.github/workflows/pruebas.yml):
 
 - **[16 pruebas del esquema](pruebas/sql/permisos.sql)** en un PostgreSQL con PostGIS real que corre en memoria con [PGlite](https://pglite.dev). Simulan varias cuentas para comprobar que nadie sin sesión ve nada, que un lector no puede escribir ni subirse el rol, que solo el administrador borra y que la base no se queda sin administrador. También comprueban las restricciones, el cálculo de crecimiento de las vistas y que el esquema se puede volver a ejecutar sin perder datos.
-- **[40 pruebas de punta a punta](pruebas/navegador.mjs)** en Chrome con Puppeteer: registro de campo y sus validaciones, importación de [tres CSV de prueba](pruebas/csv) (uno guardado por Excel y otro con errores a propósito), exportación, respaldo y restauración en un dispositivo vacío, uso sin conexión y borrado de los datos de ejemplo.
+- **[41 pruebas de punta a punta](pruebas/navegador.mjs)** en Chrome con Puppeteer: registro de campo y sus validaciones, importación de [tres CSV de prueba](pruebas/csv) (uno guardado por Excel y otro con errores a propósito), exportación, respaldo y restauración en un dispositivo vacío, uso sin conexión y borrado de los datos de ejemplo.
 
 ```bash
 npm ci
